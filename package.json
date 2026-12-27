@@ -3,8 +3,8 @@
   "version": "3.0.0",
   "description": "Makes your SPA application visible to search robots.",
   "author": "MobileTeleSystems",
-  "homepage": "https://github.com/MobileTeleSystems/botview",
-  "bugs": "https://github.com/MobileTeleSystems/botview/issues",
+  "homepage": "https://github.com/MTSWebServices/botview",
+  "bugs": "https://github.com/MTSWebServices/botview/issues",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/MobileTeleSystems/botview.git"
+    "url": "https://github.com/MTSWebServices/botview.git"
   },
   "scripts": {
     "build": "nest build",

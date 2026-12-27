@@ -17,8 +17,8 @@ We take the security of `botview` seriously. If you discover a security vulnerab
 
 1. **DO NOT** open a public GitHub issue for security vulnerabilities
 2. Send a detailed report to the repository maintainer via:
-   - GitHub Security Advisory: [Report a vulnerability](https://github.com/MobileTeleSystems/botview/security/advisories/new)
-   - Email: Create an issue in the [issue tracker](https://github.com/MobileTeleSystems/botview/issues) marked as **Security** (if no sensitive details need to be shared)
+   - GitHub Security Advisory: [Report a vulnerability](https://github.com/MTSWebServices/botview/security/advisories/new)
+   - Email: Create an issue in the [issue tracker](https://github.com/MTSWebServices/botview/issues) marked as **Security** (if no sensitive details need to be shared)
 
 ### What to Include
 
@@ -100,8 +100,8 @@ When a security vulnerability is fixed:
 
 For any security-related questions or concerns, please:
 
-- Open a [GitHub Security Advisory](https://github.com/MobileTeleSystems/botview/security/advisories/new)
-- Create an issue at: <https://github.com/MobileTeleSystems/botview/issues>
+- Open a [GitHub Security Advisory](https://github.com/MTSWebServices/botview/security/advisories/new)
+- Create an issue at: <https://github.com/MTSWebServices/botview/issues>
 
 ---
 

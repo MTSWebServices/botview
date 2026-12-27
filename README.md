@@ -1,7 +1,7 @@
 # 🤖 Botview
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/mtsrus/botview?style=flat-square)](https://hub.docker.com/r/mtsrus/botview)
-[![License](https://img.shields.io/github/license/MobileTeleSystems/botview?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/github/license/MTSWebServices/botview?style=flat-square)](LICENSE)
 [![NestJS](https://img.shields.io/badge/NestJS-12.x-ea2845?style=flat-square&logo=nestjs)](https://nestjs.com/)
 [![Playwright](https://img.shields.io/badge/Playwright-1.66-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev/)
 
@@ -449,7 +449,7 @@ docker run -it --rm --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000
 
 ```bash
 # Clone repository
-git clone https://github.com/MobileTeleSystems/botview.git
+git clone https://github.com/MTSWebServices/botview.git
 cd botview
 
 # Install dependencies
@@ -519,4 +519,4 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-Made with ❤️ by [MobileTeleSystems](https://github.com/MobileTeleSystems)
+Made with ❤️ by [MTSWebServices](https://github.com/MTSWebServices)
