@@ -1,5 +1,7 @@
 {
-  "singleQuote": false,
-  "trailingComma": "all",
-  "tabWidth": 4
+    "useTabs": false,
+    "tabWidth": 4,
+    "singleQuote": false,
+    "jsxSingleQuote": false,
+    "trailingComma": "all"
 }

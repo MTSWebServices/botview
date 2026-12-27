@@ -1,22 +1,23 @@
-import { JsonLogger } from "./json-logger.service";
-import { LogLevels } from "../LogLevels";
-import { config } from "../config";
+import type { IncomingHttpHeaders } from "node:http";
+import { JsonLogger } from "./json-logger.service.js";
+import { LogLevels } from "../LogLevels.js";
+import { config } from "../config.js";
 import { Injectable } from "@nestjs/common";
 import {
     chromium,
-    Browser,
-    Page,
-    ConsoleMessage,
-    Request,
-    BrowserContextOptions,
+    type Browser,
+    type Page,
+    type ConsoleMessage,
+    type Request,
+    type BrowserContextOptions,
 } from "playwright";
-import { LeakedRequests } from "../models/LeakedRequests";
+import { LeakedRequests } from "../models/LeakedRequests.js";
 
 @Injectable()
 export class PrerenderService {
     public constructor(private readonly logger: JsonLogger) {}
 
-    public async render(url: string, headers: Headers) {
+    public async render(url: string, headers: IncomingHttpHeaders) {
         const browser: Browser = await chromium.launch({
             // headless: false, // for debug
             // devtools: true,
@@ -42,7 +43,7 @@ export class PrerenderService {
                     Reflect.set(window, "prerender", data);
                 },
                 {
-                    userAgent: headers["user-agent"] as string,
+                    userAgent: headers["user-agent"],
                 },
             );
 
@@ -90,21 +91,9 @@ export class PrerenderService {
     private setAuth(
         url: string,
     ): Pick<BrowserContextOptions, "httpCredentials"> {
-        if (config.basicAuthParsed.length > 0) {
-            // eslint-disable-next-line prettier/prettier
-            for (const [
-                authUrl,
-                username,
-                password,
-            ] of config.basicAuthParsed) {
-                if (url.startsWith(authUrl)) {
-                    return {
-                        httpCredentials: {
-                            username,
-                            password,
-                        },
-                    };
-                }
+        for (const [authUrl, username, password] of config.basicAuthParsed) {
+            if (url.startsWith(authUrl)) {
+                return { httpCredentials: { username, password } };
             }
         }
 
@@ -143,28 +132,24 @@ export class PrerenderService {
             const requestUrl = route.request().url();
 
             // Block specific URLs if configured
-            if (config.blockUrls.length > 0) {
-                for (const blockedUrl of config.blockUrls) {
-                    if (requestUrl.startsWith(blockedUrl)) {
-                        this.logger.debug(
-                            `Blocked URL: ${requestUrl} (matches: ${blockedUrl})`,
-                        );
-                        await route.abort();
-                        return;
-                    }
+            for (const blockedUrl of config.blockUrls) {
+                if (requestUrl.startsWith(blockedUrl)) {
+                    this.logger.debug(
+                        `Blocked URL: ${requestUrl} (matches: ${blockedUrl})`,
+                    );
+                    await route.abort();
+                    return;
                 }
             }
 
             // Block URLs matching regex patterns if configured
-            if (config.blockUrlsRegex.length > 0) {
-                for (const regex of config.blockUrlsRegex) {
-                    if (regex.test(requestUrl)) {
-                        this.logger.debug(
-                            `Blocked URL by regex: ${requestUrl} (pattern: ${regex.source})`,
-                        );
-                        await route.abort();
-                        return;
-                    }
+            for (const regex of config.blockUrlsRegex) {
+                if (regex.test(requestUrl)) {
+                    this.logger.debug(
+                        `Blocked URL by regex: ${requestUrl} (pattern: ${regex.source})`,
+                    );
+                    await route.abort();
+                    return;
                 }
             }
 

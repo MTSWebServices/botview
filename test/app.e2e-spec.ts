@@ -1,67 +1,81 @@
-import { Test, TestingModule } from "@nestjs/testing";
-import { INestApplication } from "@nestjs/common";
-import * as request from "supertest";
-import { AppModule } from "./../src/app.module";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import request from "supertest";
+import type { App } from "supertest/types.js";
+import { AppModule } from "../src/app.module.js";
 
-describe("AppController (e2e)", () => {
-    let app: INestApplication;
-
-    beforeEach(async () => {
-        const moduleFixture: TestingModule = await Test.createTestingModule({
-            imports: [AppModule],
-        }).compile();
-
-        app = moduleFixture.createNestApplication();
-        await app.init();
+describe("Botview (e2e)", () => {
+    let app: INestApplication<App>;
+    let origin: string;
+    const site = createServer((req, res) => {
+        if (req.url === "/unreachable") {
+            res.destroy();
+            return;
+        }
+        const meta =
+            req.url === "/missing"
+                ? '<meta name="prerender-status" content="404">'
+                : "";
+        res.setHeader("Content-Type", "text/html");
+        res.end(`<!DOCTYPE html><html><head>${meta}</head><body>
+      <main></main><script>
+        document.querySelector('main').textContent = window.prerender.userAgent + location.search;
+      </script></body></html>`);
     });
 
-    afterEach(async () => {
+    beforeAll(async () => {
+        const module = await Test.createTestingModule({
+            imports: [AppModule],
+        }).compile();
+        app = module.createNestApplication();
+        await app.init();
+        site.listen(0, "127.0.0.1");
+        await once(site, "listening");
+        const address = site.address();
+        if (!address || typeof address === "string")
+            throw new Error("Expected TCP address");
+        origin = `http://127.0.0.1:${address.port}`;
+    });
+
+    afterAll(async () => {
+        await site[Symbol.asyncDispose]();
         await app.close();
     });
 
-    describe("Prerender", () => {
-        it("should prerender https://mts.ru/ and return HTML content", async () => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            const response = await request(app.getHttpServer())
-                .get("/render/https://mts.ru/")
-                .expect(200)
-                .expect("Content-Type", "text/html; charset=utf-8");
+    it("renders JavaScript with the original user agent and query", async () => {
+        const response = await request(app.getHttpServer())
+            .get(`/render/${origin}/page?foo=bar`)
+            .set("User-Agent", "test-agent")
+            .expect(200)
+            .expect("Content-Type", "text/html; charset=utf-8");
+        expect(response.text).toContain("<!DOCTYPE html>");
+        expect(response.text).toContain("<main>test-agent?foo=bar</main>");
+    }, 60000);
 
-            // Check that response contains HTML content
-            expect(response.text).toContain("<!DOCTYPE html>");
-            expect(response.text).toContain("<html");
-            expect(response.text).toContain("</html>");
-            expect(response.text).toContain("<head>");
-            expect(response.text).toContain("<body");
+    it("rejects an empty URL", async () => {
+        await request(app.getHttpServer()).get("/render/").expect(400);
+    });
 
-            // Check that response contains MTS-specific content
-            expect(response.text.toLowerCase()).toMatch(/мтс|mts|телеком/);
+    it("returns 500 if navigation fails", async () => {
+        await request(app.getHttpServer())
+            .get(`/render/${origin}/unreachable`)
+            .expect(500);
+    }, 60000);
 
-            // Check that content has been rendered (not just initial HTML)
-            expect(response.text.length).toBeGreaterThan(1000);
-        }, 60000); // 60 second timeout for rendering
+    it("returns the status specified by prerender-status", async () => {
+        await request(app.getHttpServer())
+            .get(`/render/${encodeURIComponent(`${origin}/missing`)}`)
+            .expect(404)
+            .expect(/<meta name="prerender-status" content="404">/);
+    }, 60000);
 
-        it("should handle invalid URL gracefully", async () => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            await request(app.getHttpServer()).get("/render/").expect(400);
-        });
-
-        it("should handle non-existent domain", async () => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            await request(app.getHttpServer())
-                .get("/render/https://non-existent-domain-12345.com/")
-                .expect(500);
-        }, 30000);
-
-        it("should return custom status code when prerender-status meta is present", async () => {
-            // This would need a test page that returns custom status
-            // For now, just test that the endpoint works
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            const response = await request(app.getHttpServer())
-                .get("/render/https://httpbin.org/html")
-                .expect(200);
-
-            expect(response.text).toContain("<!DOCTYPE html>");
-        }, 30000);
+    it("exposes Prometheus metrics", async () => {
+        await request(app.getHttpServer())
+            .get("/metrics")
+            .expect(200)
+            .expect("Content-Type", /text\/plain/)
+            .expect(/process_cpu_user_seconds_total/);
     });
 });

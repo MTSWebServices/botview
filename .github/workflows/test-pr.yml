@@ -15,25 +15,30 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
-          node-version: 'latest'
+          node-version: 26
           cache: 'npm'
 
       - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: npm ci
 
-      - name: Run linter tests
-        run: npm run test
+      - name: Run linter
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
 
       - name: Check for security vulnerabilities
-        run: npm audit --production
+        run: npm audit --omit=dev
         continue-on-error: true
 
       - name: Verify Docker image can be built

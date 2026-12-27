@@ -388,7 +388,7 @@ docker run -it --rm -p 3000:3000 \
 
 ### Prerequisites
 
-- Node.js 20+ (LTS recommended)
+- Node.js 22.22.3+, 24.15.0+ or 26+ (latest LTS recommended)
 - npm 10+
 
 ### Local Setup
@@ -458,7 +458,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 - [NestJS](https://nestjs.com/) - Progressive Node.js framework
 - [Playwright](https://playwright.dev/) - Reliable browser automation
-- [prom-client](https://github.com/siimon/prom-client) - Prometheus client for Node.js
+- [@prometheus-io/client](https://github.com/prometheus/client_js) - Prometheus client for Node.js
 
 ---
 

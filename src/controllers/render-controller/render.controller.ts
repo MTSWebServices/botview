@@ -3,11 +3,11 @@ import {
     Controller,
     Get,
     Header,
-    Request,
-    Response,
+    Req,
+    Res,
 } from "@nestjs/common";
-import { Response as EResponse } from "express";
-import { PrerenderService } from "../../services/prerender.service";
+import type { Request, Response } from "express";
+import { PrerenderService } from "../../services/prerender.service.js";
 
 @Controller("render")
 export class RenderController {
@@ -16,19 +16,19 @@ export class RenderController {
     /**
      * http://localhost:3000/render/https://mts.ru/
      */
-    @Get("*")
+    @Get("{*url}")
     @Header("Content-Type", "text/html")
     public async getRender(
-        @Request() reguest: Request,
-        @Response() response: EResponse,
+        @Req() request: Pick<Request, "url" | "headers">,
+        @Res() response: Response,
     ): Promise<void> {
-        const url = decodeURIComponent(reguest.url.substr(8));
+        const url = decodeURIComponent(request.url.slice("/render/".length));
 
         if (!url) {
             throw new BadRequestException("Parameter 'url' is required.");
         }
 
-        const result = await this.prerenderService.render(url, reguest.headers);
+        const result = await this.prerenderService.render(url, request.headers);
 
         const statusCode = Number.parseInt(result.statusCode ?? "200");
         const validStatusCode = Number.isNaN(statusCode) ? 200 : statusCode;

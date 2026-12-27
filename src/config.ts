@@ -1,8 +1,7 @@
 // array of basic auths in format "url:login:password" (URL-encoding is optional), use comma or space as separator
-import { LogLevels } from "./LogLevels";
+import { LogLevels } from "./LogLevels.js";
 
-process.env.BASIC_AUTHS ||= void 0;
-process.env.BOTVIEW_BASIC_AUTHS ||= process.env.BASIC_AUTHS; // BASIC_AUTHS - legacy env
+const basicAuth = process.env.BOTVIEW_BASIC_AUTHS || process.env.BASIC_AUTHS;
 process.env.BOTVIEW_NAV_TIMEOUT ||= "30000"; // ms
 process.env.BOTVIEW_DEFAULT_TIMEOUT ||= "15000"; // ms
 process.env.BOTVIEW_WAIT_UNTIL ||= "networkidle"; // load | domcontentloaded | networkidle | commit
@@ -37,9 +36,9 @@ function parseViewport(str: string): { width: number; height: number } {
 }
 
 export const config = {
-    basicAuth: process.env.BOTVIEW_BASIC_AUTHS,
-    basicAuthParsed: process.env.BOTVIEW_BASIC_AUTHS
-        ? process.env.BOTVIEW_BASIC_AUTHS.split(/[\s,]+/).map((auth) => {
+    basicAuth,
+    basicAuthParsed: basicAuth
+        ? basicAuth.split(/[\s,]+/).map((auth) => {
               const parts = decodeURIComponent(auth.trim()).split(":");
               return [parts[0], parts[1], parts[2]] as [string, string, string];
           })

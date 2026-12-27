@@ -1,12 +1,12 @@
-import { Injectable, NestMiddleware } from "@nestjs/common";
+import { Injectable, type NestMiddleware } from "@nestjs/common";
 
-import { Request, Response, NextFunction } from "express";
-import { JsonLogger } from "../services/json-logger.service";
-import { LogLevels } from "../LogLevels";
+import type { Request, Response, NextFunction } from "express";
+import { JsonLogger } from "../services/json-logger.service.js";
+import { LogLevels } from "../LogLevels.js";
 
 @Injectable()
 export class RequestLoggerMiddleware implements NestMiddleware {
-    private logger = new JsonLogger();
+    constructor(private readonly logger: JsonLogger) {}
 
     use(request: Request, response: Response, next: NextFunction): void {
         const { ip, method, originalUrl, query } = request;
