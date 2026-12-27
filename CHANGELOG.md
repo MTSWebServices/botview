@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - 2026-12-27
+
+### 🚀 Features
+
+- [**breaking**] Preserve upstream HTTP status and isolate Chromium renders
+
+### ⚙️ Miscellaneous Tasks
+
+- Upgrade to NestJS 12 and migrate to ESM, Vitest and Oxlint
+- *(deps)* Bump lewagon/wait-on-check-action from 1.4.1 to 1.5.0 (#14)
+- *(deps)* Bump docker/login-action from 3 to 4 (#25)
+- *(deps)* Bump docker/build-push-action from 6 to 7 (#27)
+- *(deps)* Bump lewagon/wait-on-check-action from 1.5.0 to 1.6.0 (#34)
+- *(deps)* Bump dependabot/fetch-metadata from 2 to 3 (#37)
+
 ## [2.3.10] - 2026-01-14
 
 ## [2.3.9] - 2026-01-10
