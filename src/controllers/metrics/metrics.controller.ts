@@ -1,12 +1,6 @@
 import { Controller, Res, Get } from "@nestjs/common";
 import type { Response } from "express";
-import { collectDefaultMetrics, Registry } from "@prometheus-io/client";
-
-const register = new Registry();
-collectDefaultMetrics({
-    register: register,
-    eventLoopMonitoringPrecision: 100,
-});
+import { register } from "../../metrics.js";
 
 @Controller("metrics")
 export class MetricsController {

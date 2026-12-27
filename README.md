@@ -2,8 +2,8 @@
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/mtsrus/botview?style=flat-square)](https://hub.docker.com/r/mtsrus/botview)
 [![License](https://img.shields.io/github/license/MobileTeleSystems/botview?style=flat-square)](LICENSE)
-[![NestJS](https://img.shields.io/badge/NestJS-11.x-ea2845?style=flat-square&logo=nestjs)](https://nestjs.com/)
-[![Playwright](https://img.shields.io/badge/Playwright-1.56-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev/)
+[![NestJS](https://img.shields.io/badge/NestJS-12.x-ea2845?style=flat-square&logo=nestjs)](https://nestjs.com/)
+[![Playwright](https://img.shields.io/badge/Playwright-1.66-45ba4b?style=flat-square&logo=playwright)](https://playwright.dev/)
 
 **High-performance prerendering microservice for Single Page Applications (SPA)**
 
@@ -29,6 +29,7 @@ Botview makes your client-side rendered web applications visible to search engin
 ## 📋 Table of Contents
 
 - [Quick Start](#-quick-start)
+- [Secure Docker Setup](#secure-docker-setup)
 - [API Reference](#-api-reference)
 - [Configuration](#-configuration)
 - [Performance Optimization](#-performance-optimization)
@@ -43,25 +44,56 @@ Botview makes your client-side rendered web applications visible to search engin
 
 ## 🚀 Quick Start
 
-### Using Docker (Recommended)
+Run Botview locally with Docker:
 
 ```bash
-# Run in foreground (for testing)
-docker run -it --rm -p 3000:3000 mtsrus/botview
-
-# Run in background (for production)
-docker run -d --restart always -p 3000:3000 --name botview mtsrus/botview
+docker run --rm --init -p 127.0.0.1:3000:3000 -e BOTVIEW_CHROMIUM_SANDBOX=false mtsrus/botview
 ```
 
-### Test the Service
-
-Open your browser or use curl:
+In another terminal, render a page:
 
 ```bash
-curl http://localhost:3000/render/https://example.com/
+curl http://127.0.0.1:3000/render/https://example.com/
 ```
 
-The response will contain the fully rendered HTML of the target page.
+You should see the rendered HTML. Press `Ctrl+C` to stop the container.
+
+> This example disables the Chromium sandbox. Use it only for local tests with trusted pages. For production, follow [Secure Docker Setup](#secure-docker-setup).
+
+---
+
+## Secure Docker Setup
+
+The Docker image runs as `pwuser` with the Chromium sandbox enabled by default. The host must allow unprivileged user namespaces.
+
+### 1. Prepare seccomp.json
+
+Use `curl` and `jq` to prepare the [Playwright seccomp profile](https://playwright.dev/docs/docker#crawling-and-scraping) for the Playwright version in the image:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/microsoft/playwright/v1.66.1/utils/docker/seccomp_profile.json |
+  jq '(.syscalls[] | select(.args == null)).args = [] | .syscalls += [{"names":["clone3"],"action":"SCMP_ACT_ERRNO","errnoRet":38}]' > seccomp.json
+```
+
+### 2. Start the container
+
+Run this command from the directory containing `seccomp.json`:
+
+```bash
+docker run --init --rm -p 127.0.0.1:3000:3000 \
+  --security-opt seccomp=seccomp.json --security-opt no-new-privileges \
+  --cap-drop=ALL --cap-add=SYS_CHROOT mtsrus/botview
+```
+
+### 3. Check readiness
+
+In another terminal, verify that Chromium can start:
+
+```bash
+curl -i http://127.0.0.1:3000/health/ready
+```
+
+Expect `200 OK`. If you get `503`, check the container logs and the host's user namespace settings. Do not run the container in privileged mode. Keep Botview behind a trusted proxy and restrict outbound traffic to the sites and resources you need.
 
 ---
 
@@ -75,7 +107,7 @@ GET /render/{url}
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `url` | string | URL-encoded target page to render |
+| `url` | string | Absolute HTTP(S) URL, raw (proxy) or encoded as one component with `encodeURIComponent` |
 
 **Example:**
 
@@ -83,25 +115,27 @@ GET /render/{url}
 # Render a page
 curl http://localhost:3000/render/https://spa-website.com/products
 
-# URL with query parameters (must be URL-encoded)
-curl "http://localhost:3000/render/https://spa-website.com/search?q=test"
+# Encoded URL with query parameters
+curl "http://localhost:3000/render/https%3A%2F%2Fspa-website.com%2Fsearch%3Fq%3Dtest"
 ```
 
 **Response:**
 - Content-Type: `text/html`
-- Status Code: `200` (or custom via meta tag)
+- Status: valid `prerender-status` metadata takes precedence over the final navigation response (after HTTP redirects). Otherwise Botview preserves the site's status, including `404` and `503`, and falls back to `200` only when no response is available.
+
+Botview errors are JSON: `400` missing/malformed URL, `403` unsupported scheme, `502` failed navigation, `503` unavailable browser or shutdown, `504` timeout, `500` unexpected render failure. Disconnects cancel the render and are recorded as `499` in logs and HTTP metrics only.
 
 ### Custom Status Codes
 
-Add a meta tag to your HTML to control the response status code:
+Use a single three-digit code from `200` to `599`. Invalid values are ignored. For `301`, `302`, `303`, `307` or `308`, add `prerender-location` to set the `Location` header. Relative URLs resolve against the final page URL; only HTTP(S) destinations are used.
 
 ```html
 <head>
   <!-- Return 301 redirect status -->
   <meta name="prerender-status" content="301" />
+  <meta name="prerender-location" content="/new-page" />
 
-  <!-- Return 404 not found -->
-  <meta name="prerender-status" content="404" />
+  <!-- Alternatively, for a missing page: <meta name="prerender-status" content="404" /> -->
 </head>
 ```
 
@@ -117,7 +151,7 @@ Returns Prometheus-formatted metrics for monitoring.
 
 ## ⚙️ Configuration
 
-All configuration is done via environment variables:
+Configuration is validated at startup. `PORT` defaults to `3000` (1-65535). Timeouts and viewport dimensions must be positive integers. Boolean flags accept `true` or `false`. `BOTVIEW_CHROMIUM_SANDBOX` defaults to `true` in the production image and `false` for local Node.js runs.
 
 ### Timeout Settings
 
@@ -125,6 +159,7 @@ All configuration is done via environment variables:
 |----------|---------|-------------|
 | `BOTVIEW_NAV_TIMEOUT` | `30000` | Maximum navigation timeout in milliseconds ([docs](https://playwright.dev/docs/api/class-page#page-set-default-navigation-timeout)) |
 | `BOTVIEW_DEFAULT_TIMEOUT` | `15000` | Default timeout for page operations in milliseconds ([docs](https://playwright.dev/docs/api/class-page#page-set-default-timeout)) |
+| `BOTVIEW_RENDER_TIMEOUT` | `60000` | Total render budget in milliseconds, including browser startup. Cleanup is awaited before responding. |
 | `BOTVIEW_WAIT_UNTIL` | `networkidle` | Wait condition: `load`, `domcontentloaded`, `networkidle`, or `commit` ([docs](https://playwright.dev/docs/api/class-page#page-goto)) |
 
 ### Viewport Settings
@@ -136,14 +171,14 @@ All configuration is done via environment variables:
 **Example:**
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000:3000 \
   -e BOTVIEW_VIEWPORT="1920x1080" \
   mtsrus/botview
 ```
 
 ### Resource Blocking
 
-Improve performance by blocking unnecessary resources:
+Improve performance by blocking unnecessary resources. Set `BOTVIEW_BLOCK_URLS` to an empty string to disable the default prefixes. Encode literal commas, spaces and percent signs within individual list entries with `encodeURIComponent`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -157,7 +192,7 @@ Improve performance by blocking unnecessary resources:
 **Example:**
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000:3000 \
   -e BOTVIEW_BLOCK_URLS="https://google-analytics.com,https://facebook.com/tr" \
   -e BOTVIEW_BLOCK_URLS_REGEX=".*\.ads\..*,.*tracking.*" \
   mtsrus/botview
@@ -169,11 +204,16 @@ docker run -d -p 3000:3000 \
 |----------|---------|-------------|
 | `BOTVIEW_BASIC_AUTHS` | `` | HTTP Basic Auth credentials |
 
-Format: `url:username:password` (comma or space separated for multiple entries)
+Encode **each field separately** using `encodeURIComponent`, then join the three fields with literal colons. Separate entries with commas or spaces. A username cannot contain a colon. The first matching normalized URL prefix wins; credentials are restricted to its origin.
+
+```js
+["https://protected.example.com:8443/", "admin", "a:b,c"].map(encodeURIComponent).join(":")
+// https%3A%2F%2Fprotected.example.com%3A8443%2F:admin:a%3Ab%2Cc
+```
 
 ```bash
-docker run -d -p 3000:3000 \
-  -e BOTVIEW_BASIC_AUTHS="https://protected.example.com:admin:secret123" \
+docker run -d --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000:3000 \
+  -e BOTVIEW_BASIC_AUTHS="https%3A%2F%2Fprotected.example.com%3A8443%2F:admin:a%3Ab%2Cc" \
   mtsrus/botview
 ```
 
@@ -189,7 +229,7 @@ docker run -d -p 3000:3000 \
 
 ### Default Optimizations
 
-Botview comes pre-configured for optimal performance:
+Each render launches a fresh Chromium process and isolated context. Both are closed after the request, including on failure. No browser pool or HTML cache runs while idle. Configure caching and concurrency/rate limits at the reverse proxy. Avoid caching authenticated responses and account for variants such as `window.prerender.userAgent`.
 
 - ✅ Images blocked (reduces bandwidth)
 - ✅ Stylesheets blocked (not needed for SEO)
@@ -212,7 +252,9 @@ Block specific URLs causing slowdowns:
 ### Recommended Production Settings
 
 ```bash
-docker run -d --restart always -p 3000:3000 \
+docker run -d --restart always --init -p 127.0.0.1:3000:3000 \
+  --security-opt seccomp=seccomp.json --security-opt no-new-privileges \
+  --cap-drop=ALL --cap-add=SYS_CHROOT --pids-limit=256 \
   --memory="512m" \
   --cpus="1" \
   -e BOTVIEW_NAV_TIMEOUT=20000 \
@@ -234,10 +276,23 @@ Access metrics at `http://localhost:3000/metrics`:
 curl http://localhost:3000/metrics
 ```
 
-Available metrics include:
-- Node.js process metrics (memory, CPU, event loop)
-- HTTP request metrics
-- Garbage collection metrics
+Alongside Node.js process, event loop and GC metrics, `/metrics` exposes:
+
+| Metric | Meaning |
+|---|---|
+| `botview_render_requests_total{status}` | HTTP requests to `/render` by response status |
+| `botview_render_active`, `botview_browser_contexts_active` | In-flight renders and contexts |
+| `botview_render_duration_seconds` | Render duration histogram including setup and cleanup |
+| `botview_render_html_bytes` | Serialized HTML size histogram |
+| `botview_render_errors_total{reason}`, `botview_render_timeouts_total` | Render failures and timeouts, not upstream HTTP error responses |
+| `botview_blocked_resources_total{type}` | Blocked browser requests by resource type |
+
+Use container metrics for Chromium memory and CPU. Node.js process metrics do not include child processes.
+
+### Health checks
+
+- `GET /health/live` checks the HTTP process without launching Chromium.
+- `GET /health/ready` returns `200` after a successful launch or `503` if unavailable. If no successful launch is known, concurrent checks share one probe which launches and immediately closes Chromium. Subsequent checks reuse the outcome until a launch fails or Chromium disconnects unexpectedly during a render.
 
 ### Prometheus Configuration
 
@@ -280,16 +335,6 @@ location / {
         set $prerender 1;
     }
 
-    # Support for escaped fragment (legacy)
-    if ($args ~ "_escaped_fragment_") {
-        set $prerender 1;
-    }
-
-    # Don't prerender for Botview's own requests
-    if ($http_user_agent ~ "Prerender") {
-        set $prerender 0;
-    }
-
     # Don't prerender static files
     if ($uri ~ "\.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot|pdf|zip)$") {
         set $prerender 0;
@@ -297,7 +342,7 @@ location / {
 
     # Route to Botview for bots
     if ($prerender = 1) {
-        rewrite (.*) /render/$scheme://$host$1 break;
+        rewrite ^ /render/$scheme://$host$request_uri? break;
         proxy_pass http://botview:3000;
     }
 
@@ -321,10 +366,19 @@ services:
   botview:
     image: mtsrus/botview
     restart: always
+    init: true
+    security_opt:
+      - seccomp=./seccomp.json
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT]
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
     environment:
       - BOTVIEW_LOG_LEVEL=info
-    ports:
-      - "3000:3000"
+    expose:
+      - "3000"
 
   nginx:
     image: nginx:alpine
@@ -356,7 +410,7 @@ services:
 
 2. Block problematic URLs:
    ```bash
-   docker run -d -p 3000:3000 \
+    docker run -d --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000:3000 \
      -e BOTVIEW_BLOCK_URLS="https://problematic-url.com" \
      mtsrus/botview
    ```
@@ -366,7 +420,7 @@ services:
 **Solution:** Limit container memory and enable resource blocking:
 
 ```bash
-docker run -d --memory="512m" \
+docker run -d --init --security-opt seccomp=seccomp.json --memory="512m" \
   -e BOTVIEW_BLOCK_IMAGES=true \
   -e BOTVIEW_BLOCK_STYLESHEETS=true \
   mtsrus/botview
@@ -377,7 +431,7 @@ docker run -d --memory="512m" \
 Enable verbose logging:
 
 ```bash
-docker run -it --rm -p 3000:3000 \
+docker run -it --rm --init --security-opt seccomp=seccomp.json -p 127.0.0.1:3000:3000 \
   -e BOTVIEW_LOG_LEVEL=debug \
   mtsrus/botview
 ```
@@ -399,13 +453,16 @@ git clone https://github.com/MobileTeleSystems/botview.git
 cd botview
 
 # Install dependencies
-npm install
+npm ci
+npx playwright install chromium --only-shell
 
 # Run in development mode
 npm run start:dev
 
-# Run tests
-npm test
+# Run static checks and unit tests
+npm run typecheck
+npm run lint
+npm run test:cov
 
 # Run e2e tests
 npm run test:e2e
@@ -421,17 +478,17 @@ src/
 ├── main.ts                          # Application entry point
 ├── app.module.ts                    # Root NestJS module
 ├── config.ts                        # Configuration management
-├── LogLevels.ts                     # Log level definitions
+├── log-levels.ts                    # Log level definitions
+├── metrics.ts                       # Prometheus registry and metrics
 ├── controllers/
+│   ├── health.controller.ts          # Liveness and readiness
 │   ├── render-controller/           # Main render endpoint
 │   └── metrics/                     # Prometheus metrics endpoint
 ├── services/
 │   ├── prerender.service.ts         # Core prerendering logic
 │   └── json-logger.service.ts       # Structured JSON logging
-├── middleware/
-│   └── RequestLoggerMiddleware.ts   # Request logging
-└── models/
-    └── LeakedRequests.ts            # Request tracking model
+└── middleware/
+    └── request-logger.middleware.ts # Request logging
 ```
 
 ---

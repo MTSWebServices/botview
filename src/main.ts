@@ -1,5 +1,6 @@
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module.js";
+import { config } from "./config.js";
 import { JsonLogger } from "./services/json-logger.service.js";
 
 async function bootstrap() {
@@ -7,6 +8,7 @@ async function bootstrap() {
         bufferLogs: true,
     });
     app.useLogger(app.get(JsonLogger));
-    await app.listen(process.env.PORT ?? 3000);
+    app.enableShutdownHooks();
+    await app.listen(config.port);
 }
 await bootstrap();

@@ -1,45 +1,72 @@
 name: Test Pull Request
 
 on:
-  pull_request:
-    branches: [ main ]
-    types: [ opened, synchronize, reopened ]
+    pull_request:
+        branches: [main]
+        types: [opened, synchronize, reopened]
 
 permissions:
-  contents: read
-  pull-requests: read
+    contents: read
+    pull-requests: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+    test:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                node: [22, 24, 26]
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: 'npm'
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ matrix.node }}
+                  cache: "npm"
 
-      - name: Install dependencies
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-        run: npm ci
+            - name: Install dependencies
+              env:
+                  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+              run: npm ci
 
-      - name: Run linter
-        run: npm run lint
+            - name: Run linter
+              if: matrix.node == 26
+              run: npm run lint
 
-      - name: Run unit tests
-        run: npm test
+            - run: npm run typecheck
+            - run: npm run test:cov
 
-      - name: Check for security vulnerabilities
-        run: npm audit --omit=dev
-        continue-on-error: true
+            - name: Check for security vulnerabilities
+              if: matrix.node == 26
+              run: npm audit --omit=dev --audit-level=high
 
-      - name: Verify Docker image can be built
-        run: docker build -t botview:test .
+    image:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v4
+            - uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  load: true
+                  tags: botview:test
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
+            - name: Check Chromium process cleanup in an isolated container
+              run: npm run test:integration
+            - name: Smoke test production image with sandboxed Chromium
+              run: |
+                  version=$(node -p "require('./package.json').dependencies.playwright")
+                  curl -fsSL "https://raw.githubusercontent.com/microsoft/playwright/v${version}/utils/docker/seccomp_profile.json" |
+                    jq '(.syscalls[] | select(.args == null)).args = [] | .syscalls += [{"names":["clone3"],"action":"SCMP_ACT_ERRNO","errnoRet":38}]' > seccomp.json
+                  docker run -d --init --name botview-test --security-opt seccomp=seccomp.json \
+                    --security-opt no-new-privileges --cap-drop=ALL --cap-add=SYS_CHROOT -p 127.0.0.1:3000:3000 botview:test
+                  trap 'docker logs botview-test; docker rm -f botview-test' EXIT
+                  test "$(docker exec botview-test id -u)" != 0
+                  curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/health/ready
+                  curl -fsS http://127.0.0.1:3000/render/http://127.0.0.1:3000/health/live | grep -q '"status":"ok"'

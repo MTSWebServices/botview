@@ -1,7 +1,7 @@
 import { Injectable, type LoggerService } from "@nestjs/common";
 import { hostname } from "node:os";
 import { config } from "../config.js";
-import { LogLevels } from "../LogLevels.js";
+import { LogLevels } from "../log-levels.js";
 
 @Injectable()
 export class JsonLogger implements LoggerService {

@@ -1,65 +1,134 @@
-// array of basic auths in format "url:login:password" (URL-encoding is optional), use comma or space as separator
-import { LogLevels } from "./LogLevels.js";
+import { LogLevels } from "./log-levels.js";
 
-const basicAuth = process.env.BOTVIEW_BASIC_AUTHS || process.env.BASIC_AUTHS;
-process.env.BOTVIEW_NAV_TIMEOUT ||= "30000"; // ms
-process.env.BOTVIEW_DEFAULT_TIMEOUT ||= "15000"; // ms
-process.env.BOTVIEW_WAIT_UNTIL ||= "networkidle"; // load | domcontentloaded | networkidle | commit
-process.env.BOTVIEW_BLOCK_IMAGES ||= "true"; // true to block images
-process.env.BOTVIEW_BLOCK_STYLESHEETS ||= "true"; // true to block stylesheets
-process.env.BOTVIEW_BLOCK_FONTS ||= "true"; // true to block fonts
-process.env.BOTVIEW_BLOCK_MEDIA ||= "true"; // true to block media
-process.env.BOTVIEW_BLOCK_URLS ||= "https://an.yandex.ru, https://mc.yandex.ru"; // comma or space separated list of urls to block (URL-encoding is optional)
-process.env.BOTVIEW_BLOCK_URLS_REGEX ||= ""; // comma or space separated list of regexes to block (URL-encoding is optional)
-process.env.BOTVIEW_VIEWPORT ||= "360x640"; // screen viewport, format: WIDTHxHEIGHT (e.g. 360x640)
-process.env.BOTVIEW_LOG_LEVEL ||= LogLevels.INFO.toString(); // log level: trace, debug, info, warn, error, fatal
-
-function getLogLevelChecked(logLevel: string): number {
-    // Если это число и оно есть в enum — используем
-    const numLevel = Number(logLevel);
-    if (!isNaN(numLevel) && Object.values(LogLevels).includes(numLevel)) {
-        return numLevel;
+function positiveInt(value: string, key: string, max = 2147483647): number {
+    const n = Number(value);
+    if (!/^\d+$/.test(value) || n < 1 || n > max) {
+        throw new Error(`${key} must be an integer between 1 and ${max}`);
     }
-    // Если это строка-ключ enum (например, "INFO")
-    if (typeof logLevel === "string" && logLevel.toUpperCase() in LogLevels) {
-        return LogLevels[
-            logLevel.toUpperCase() as keyof typeof LogLevels
-        ] as number;
-    }
-    throw new Error(`Unknown BOTVIEW_LOG_LEVEL: ${logLevel}`);
+    return n;
 }
 
-function parseViewport(str: string): { width: number; height: number } {
-    const match = /^([0-9]+)x([0-9]+)$/i.exec(str);
-    if (!match) return { width: 360, height: 640 };
-    return { width: Number(match[1]), height: Number(match[2]) };
+function parseLogLevel(value: string): LogLevels {
+    for (const level of Object.values(LogLevels)) {
+        if (
+            typeof level === "number" &&
+            (LogLevels[level] === value.toUpperCase() ||
+                String(level) === value)
+        ) {
+            return level;
+        }
+    }
+    throw new Error("Invalid BOTVIEW_LOG_LEVEL");
 }
 
-export const config = {
-    basicAuth,
-    basicAuthParsed: basicAuth
-        ? basicAuth.split(/[\s,]+/).map((auth) => {
-              const parts = decodeURIComponent(auth.trim()).split(":");
-              return [parts[0], parts[1], parts[2]] as [string, string, string];
-          })
-        : [],
-    navTimeout: Number(process.env.BOTVIEW_NAV_TIMEOUT),
-    defaultTimeout: Number(process.env.BOTVIEW_DEFAULT_TIMEOUT),
-    waitUntil: process.env.BOTVIEW_WAIT_UNTIL,
-    blockImages: process.env.BOTVIEW_BLOCK_IMAGES === "true",
-    blockStylesheets: process.env.BOTVIEW_BLOCK_STYLESHEETS === "true",
-    blockFonts: process.env.BOTVIEW_BLOCK_FONTS === "true",
-    blockMedia: process.env.BOTVIEW_BLOCK_MEDIA === "true",
-    blockUrls: process.env.BOTVIEW_BLOCK_URLS
-        ? process.env.BOTVIEW_BLOCK_URLS.split(/[\s,]+/)
-              .map((url) => decodeURIComponent(url.trim()))
-              .filter(Boolean)
-        : [],
-    blockUrlsRegex: process.env.BOTVIEW_BLOCK_URLS_REGEX
-        ? process.env.BOTVIEW_BLOCK_URLS_REGEX.split(/[\s,]+/)
-              .map((regex) => new RegExp(decodeURIComponent(regex.trim())))
-              .filter(Boolean)
-        : [],
-    logLevel: getLogLevelChecked(process.env.BOTVIEW_LOG_LEVEL),
-    viewport: parseViewport(process.env.BOTVIEW_VIEWPORT),
-};
+function parseWaitUntil(value: string) {
+    switch (value) {
+        case "load":
+        case "domcontentloaded":
+        case "networkidle":
+        case "commit":
+            return value;
+        default:
+            throw new Error("Invalid BOTVIEW_WAIT_UNTIL");
+    }
+}
+
+function parseList<T>(
+    key: string,
+    value: string,
+    parse: (entry: string) => T,
+): T[] {
+    return value
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map((entry, index) => {
+            try {
+                return parse(entry);
+            } catch {
+                // Entries may contain credentials. Never include the raw value or cause.
+                throw new Error(`Invalid ${key} entry ${index + 1}`);
+            }
+        });
+}
+
+function parseAuth(entry: string) {
+    const fields = entry.split(":").map(decodeURIComponent);
+    const [address, username, password] = fields;
+    if (fields.length !== 3 || !username || username.includes(":")) {
+        throw new Error("Expected encoded URL, username and password");
+    }
+    const url = new URL(address);
+    if (
+        !/^https?:$/.test(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.hash
+    ) {
+        throw new Error("Expected an HTTP(S) URL prefix");
+    }
+    return {
+        prefix: url.href,
+        credentials: { origin: url.origin, username, password },
+    };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv) {
+    const flag = (key: string, fallback = true) => {
+        const value = env[key]?.toLowerCase();
+        if (value === undefined) return fallback;
+        if (value !== "true" && value !== "false") {
+            throw new Error(`${key} must be true or false`);
+        }
+        return value === "true";
+    };
+    const viewport = /^(\d+)x(\d+)$/i.exec(env.BOTVIEW_VIEWPORT ?? "360x640");
+    if (!viewport) throw new Error("BOTVIEW_VIEWPORT must be WIDTHxHEIGHT");
+
+    const blockedTypes = new Set<string>();
+    if (flag("BOTVIEW_BLOCK_IMAGES")) blockedTypes.add("image");
+    if (flag("BOTVIEW_BLOCK_STYLESHEETS")) blockedTypes.add("stylesheet");
+    if (flag("BOTVIEW_BLOCK_FONTS")) blockedTypes.add("font");
+    if (flag("BOTVIEW_BLOCK_MEDIA")) blockedTypes.add("media");
+
+    return {
+        port: positiveInt(env.PORT ?? "3000", "PORT", 65535),
+        navTimeout: positiveInt(
+            env.BOTVIEW_NAV_TIMEOUT ?? "30000",
+            "BOTVIEW_NAV_TIMEOUT",
+        ),
+        defaultTimeout: positiveInt(
+            env.BOTVIEW_DEFAULT_TIMEOUT ?? "15000",
+            "BOTVIEW_DEFAULT_TIMEOUT",
+        ),
+        renderTimeout: positiveInt(
+            env.BOTVIEW_RENDER_TIMEOUT ?? "60000",
+            "BOTVIEW_RENDER_TIMEOUT",
+        ),
+        waitUntil: parseWaitUntil(env.BOTVIEW_WAIT_UNTIL ?? "networkidle"),
+        viewport: {
+            width: positiveInt(viewport[1], "BOTVIEW_VIEWPORT"),
+            height: positiveInt(viewport[2], "BOTVIEW_VIEWPORT"),
+        },
+        chromiumSandbox: flag("BOTVIEW_CHROMIUM_SANDBOX", false),
+        basicAuthParsed: parseList(
+            "BOTVIEW_BASIC_AUTHS",
+            env.BOTVIEW_BASIC_AUTHS ?? env.BASIC_AUTHS ?? "",
+            parseAuth,
+        ),
+        blockedTypes,
+        blockUrls: parseList(
+            "BOTVIEW_BLOCK_URLS",
+            env.BOTVIEW_BLOCK_URLS ??
+                "https://an.yandex.ru, https://mc.yandex.ru",
+            decodeURIComponent,
+        ),
+        blockUrlsRegex: parseList(
+            "BOTVIEW_BLOCK_URLS_REGEX",
+            env.BOTVIEW_BLOCK_URLS_REGEX ?? "",
+            (entry) => new RegExp(decodeURIComponent(entry)),
+        ),
+        logLevel: parseLogLevel(env.BOTVIEW_LOG_LEVEL ?? "info"),
+    };
+}
+
+export const config = loadConfig(process.env);

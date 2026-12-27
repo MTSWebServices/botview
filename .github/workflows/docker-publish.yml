@@ -6,58 +6,64 @@ name: Docker
 # documentation.
 
 on:
-  push:
-    branches: [ main ]
-  schedule:
-    - cron: '0 12 5 1,6 *'  # 5th day of month, 2 times a year (Jan, Jun) at 12:00 UTC
-  workflow_dispatch:
+    push:
+        branches: [main]
+    schedule:
+        - cron: "0 12 5 1,6 *" # 5th day of month, 2 times a year (Jan, Jun) at 12:00 UTC
+    workflow_dispatch:
 
 jobs:
-  build:
+    build:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            packages: write
 
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v4
 
-      - name: Log into registry docker.io
-        uses: docker/login-action@v4
-        with:
-          registry: docker.io
-          username: ${{ secrets.DOCKERHUB_USER }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+            - name: Log into registry docker.io
+              uses: docker/login-action@v4
+              with:
+                  registry: docker.io
+                  username: ${{ secrets.DOCKERHUB_USER }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and publish package
-        uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          registry-url: https://registry.npmjs.org/
-      - run: git config --global user.email "elabutin@mts.ru"
-      - run: git config --global user.name "Eugene Labutin"
-      - run: npm ci
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - run: npm run release
-      - run: git push && git push --tags
+            - name: Build and publish package
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+                  registry-url: https://registry.npmjs.org/
+            - run: git config --global user.email "elabutin@mts.ru"
+            - run: git config --global user.name "Eugene Labutin"
+            - run: npm ci
+              env:
+                  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+            - run: npm run release
+            - run: git push && git push --tags
 
-      - name: Get version from package.json
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "MAJOR=$(echo $VERSION | cut -d. -f1)" >> $GITHUB_ENV
-          echo "MINOR=$(echo $VERSION | cut -d. -f2)" >> $GITHUB_ENV
-          echo "PATCH=$(echo $VERSION | cut -d. -f3)" >> $GITHUB_ENV
+            - name: Get version from package.json
+              run: |
+                  VERSION=$(node -p "require('./package.json').version")
+                  echo "VERSION=$VERSION" >> $GITHUB_ENV
+                  echo "MAJOR=$(echo $VERSION | cut -d. -f1)" >> $GITHUB_ENV
+                  echo "MINOR=$(echo $VERSION | cut -d. -f2)" >> $GITHUB_ENV
+                  echo "PATCH=$(echo $VERSION | cut -d. -f3)" >> $GITHUB_ENV
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
-        with:
-          push: true
-          tags: |
-            mtsrus/botview:latest
-            mtsrus/botview:${{ env.MAJOR }}
-            mtsrus/botview:${{ env.MAJOR }}.${{ env.MINOR }}
-            mtsrus/botview:${{ env.MAJOR }}.${{ env.MINOR }}.${{ env.PATCH }}
+            - name: Build and push Docker image
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
+                  push: true
+                  tags: |
+                      mtsrus/botview:latest
+                      mtsrus/botview:${{ env.MAJOR }}
+                      mtsrus/botview:${{ env.MAJOR }}.${{ env.MINOR }}
+                      mtsrus/botview:${{ env.MAJOR }}.${{ env.MINOR }}.${{ env.PATCH }}

@@ -2,7 +2,7 @@ import {
     BadRequestException,
     Controller,
     Get,
-    Header,
+    ForbiddenException,
     Req,
     Res,
 } from "@nestjs/common";
@@ -13,26 +13,42 @@ import { PrerenderService } from "../../services/prerender.service.js";
 export class RenderController {
     public constructor(private readonly prerenderService: PrerenderService) {}
 
-    /**
-     * http://localhost:3000/render/https://mts.ru/
-     */
     @Get("{*url}")
-    @Header("Content-Type", "text/html")
     public async getRender(
         @Req() request: Pick<Request, "url" | "headers">,
         @Res() response: Response,
     ): Promise<void> {
-        const url = decodeURIComponent(request.url.slice("/render/".length));
-
-        if (!url) {
+        const raw = request.url.slice("/render/".length);
+        if (!raw) {
             throw new BadRequestException("Parameter 'url' is required.");
         }
-
-        const result = await this.prerenderService.render(url, request.headers);
-
-        const statusCode = Number.parseInt(result.statusCode ?? "200");
-        const validStatusCode = Number.isNaN(statusCode) ? 200 : statusCode;
-
-        response.status(validStatusCode).send(result.pageContent);
+        let url: URL;
+        try {
+            // Raw URLs from proxies already contain encoded path/query components.
+            const decoded = decodeURIComponent(raw);
+            url = new URL(/^https?:\/\//i.test(raw) ? raw : decoded);
+        } catch {
+            throw new BadRequestException("Invalid URL");
+        }
+        if (!/^https?:$/.test(url.protocol)) {
+            throw new ForbiddenException("Only HTTP(S) URLs are allowed");
+        }
+        const client = new AbortController();
+        const cancel = () => client.abort();
+        response.once("close", cancel);
+        try {
+            const result = await this.prerenderService.render(
+                url,
+                request.headers["user-agent"],
+                client.signal,
+            );
+            if (result.location) response.location(result.location);
+            response
+                .status(result.statusCode)
+                .type("html")
+                .send(result.pageContent);
+        } finally {
+            response.off("close", cancel);
+        }
     }
 }

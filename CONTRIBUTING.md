@@ -54,7 +54,8 @@ git clone https://github.com/YOUR_USERNAME/botview.git
 cd botview
 
 # Install dependencies
-npm install
+npm ci
+npx playwright install chromium --only-shell
 
 # Run tests
 npm test
@@ -104,20 +105,33 @@ chore: upgrade dependencies
 Before submitting your PR:
 
 ```bash
-# Run linter
+# Check types, then run linter
+npm run typecheck
 npm run lint
 
-# Run tests
-npm test
-
-# Run e2e tests
-npm run test:e2e
+# Unit and E2E tests with combined coverage thresholds
+npm run test:cov:all
 
 # Check for security vulnerabilities
-npm audit
+npm audit --omit=dev --audit-level=high
 ```
 
-All tests must pass before your PR can be merged.
+Use `npm test` for unit tests, `npm run test:e2e` for real Chromium tests,
+or `npm run test:all` for both without coverage. `npm run test:cov` only
+measures unit tests. Docker builds enforce the combined thresholds: 90% of
+statements and lines, 85% of branches and 80% of functions.
+
+To check that Chromium processes exit after successful renders, timeouts and
+client disconnects, build the current production image first:
+
+```bash
+docker buildx build --load -t botview:test .
+npm run test:integration
+```
+
+The integration test inspects `/proc` inside a disposable Linux container.
+It uses only a loopback fixture, with networking and the Chromium sandbox
+disabled for this test. CI separately smoke-tests the sandboxed image.
 
 ## Review Process
 

@@ -1,4 +1,5 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { EventEmitter } from "node:events";
 import { Test } from "@nestjs/testing";
 import type { Response } from "express";
 import { PrerenderService } from "../../services/prerender.service.js";
@@ -17,7 +18,11 @@ describe("RenderController", () => {
         render.mockReset();
         status.mockClear();
         send.mockClear();
-        response = { status, send } as unknown as Response;
+        response = Object.assign(new EventEmitter(), {
+            status,
+            send,
+            type: vi.fn().mockReturnThis(),
+        }) as unknown as Response;
         const module = await Test.createTestingModule({
             controllers: [RenderController],
             providers: [{ provide: PrerenderService, useValue: { render } }],
@@ -39,43 +44,61 @@ describe("RenderController", () => {
 
     it("decodes the target URL and passes the request headers", async () => {
         const target = "https://example.com/path with spaces";
-        render.mockResolvedValue({ statusCode: "200", pageContent });
+        render.mockResolvedValue({ statusCode: 200, pageContent });
         await controller.getRender(
             { url: `/render/${encodeURIComponent(target)}`, headers },
             response,
         );
-        expect(render).toHaveBeenCalledWith(target, headers);
+        expect(render).toHaveBeenCalledWith(
+            new URL(target),
+            "test-agent",
+            expect.any(AbortSignal),
+        );
+        expect(response.listenerCount("close")).toBe(0);
     });
 
     it.each([
-        ["not-a-valid-url", "Invalid URL"],
-        ["https://example.com", "Navigation timeout"],
-    ])("propagates errors for %s", async (target, message) => {
-        render.mockRejectedValue(new Error(message));
-        await expect(
-            controller.getRender(
-                { url: `/render/${target}`, headers },
-                response,
-            ),
-        ).rejects.toThrow(message);
-    });
-
-    it.each([
-        ["200", 200],
-        [null, 200],
-        ["invalid", 200],
-        ["404", 404],
+        ["not-a-valid-url", BadRequestException],
+        ["https://example.com/path?x=%ZZ", BadRequestException],
+        ["ftp://example.com", ForbiddenException],
     ] as const)(
-        "renders HTML for status %s with HTTP %i",
-        async (statusCode, expected) => {
-            render.mockResolvedValue({ statusCode, pageContent });
-            await controller.getRender(
-                { url: "/render/https://example.com", headers },
-                response,
-            );
-            expect(render).toHaveBeenCalledWith("https://example.com", headers);
-            expect(status).toHaveBeenCalledWith(expected);
-            expect(send).toHaveBeenCalledWith(pageContent);
+        "rejects %s before starting Chromium",
+        async (target, error) => {
+            await expect(
+                controller.getRender(
+                    { url: `/render/${target}`, headers },
+                    response,
+                ),
+            ).rejects.toThrow(error);
+            expect(render).not.toHaveBeenCalled();
         },
     );
+
+    it("preserves encoded query components of a raw proxy URL and the returned status", async () => {
+        const target = "https://example.com/a%2Fb?q=a%26b";
+        render.mockResolvedValue({ statusCode: 404, pageContent });
+        await controller.getRender(
+            { url: `/render/${target}`, headers },
+            response,
+        );
+        expect(render.mock.calls[0][0].href).toBe(target);
+        expect(status).toHaveBeenCalledWith(404);
+        expect(send).toHaveBeenCalledWith(pageContent);
+    });
+
+    it("cancels the render on disconnect and removes its listener on errors", async () => {
+        render.mockImplementation(async (_url, _agent, signal) => {
+            response.emit("close");
+            signal.throwIfAborted();
+            throw new Error("Not aborted");
+        });
+        await expect(
+            controller.getRender(
+                { url: "/render/https://example.com", headers },
+                response,
+            ),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        expect(response.listenerCount("close")).toBe(0);
+        expect(send).not.toHaveBeenCalled();
+    });
 });

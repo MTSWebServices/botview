@@ -76,10 +76,10 @@ This package relies on NestJS and related dependencies. We:
 
 As a web page prerendering microservice, `botview`:
 
-- **Accepts URLs as input** - all URLs are validated and requests are controlled
-- **Renders external content** - uses isolated browser context for security
+- **Accepts URLs as input** - validates the URL and scheme, not the destination network. Restrict access to trusted proxies and enforce egress rules for navigation, redirects and subresources.
+- **Renders external content** - each render uses a fresh browser and context. Only permit trusted target sites; block direct access to the rendering API and monitoring endpoints.
 - **Does not store data** - renders are performed on-demand
-- **Runs in containerized environments** - follows Docker security best practices
+- **Runs in containerized environments** - the production image uses `pwuser` and Chromium sandboxing. See the README for the required seccomp profile, resource limits and process reaping.
 
 However, always ensure you:
 
