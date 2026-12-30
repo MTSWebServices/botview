@@ -53,7 +53,7 @@ Enhancement suggestions are welcome! Please provide:
 git clone https://github.com/YOUR_USERNAME/botview.git
 cd botview
 
-# Install dependencies
+# Install dependencies and Husky hooks (lint-staged and commitlint)
 npm ci
 npx playwright install chromium --only-shell
 

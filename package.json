@@ -32,7 +32,15 @@
     "test:integration": "docker run --rm --init --no-healthcheck --network=none --cap-drop=ALL --security-opt=no-new-privileges -e BOTVIEW_CHROMIUM_SANDBOX=false -i botview:test node --input-type=module < test/chromium.integration.mjs",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "release": "cliff-jumper --name 'botview' --package-path '.' --no-skip-changelog --no-skip-tag"
+    "release": "cliff-jumper --name 'botview' --package-path '.' --no-skip-changelog --no-skip-tag",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "{src/**/*.ts,test/**/*.{ts,mjs}}": [
+      "oxlint --type-aware --fix",
+      "prettier --write"
+    ],
+    "vitest.config*.ts": "prettier --write"
   },
   "dependencies": {
     "@nestjs/common": "12.7.6",
@@ -55,6 +63,8 @@
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
     "markdownlint": "^0.42.2",
     "markdownlint-cli": "^0.50.1",
     "oxlint": "^1.99.0",
