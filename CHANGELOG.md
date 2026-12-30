@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.2] - 2026-12-30
+
+### ⚙️ Miscellaneous Tasks
+
+- Add Husky hooks for lint-staged and commitlint
+- Group Dependabot updates and require passing checks before merging
+
 ## [3.0.1] - 2026-12-27
 
 ### 📚 Documentation
