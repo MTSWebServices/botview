@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.4] - 2026-12-30
+
+### 🐛 Bug Fixes
+
+- *(deps)* Update minimatch and KaTeX in development tools
+
 ## [3.0.3] - 2026-12-30
 
 ### 🐛 Bug Fixes
